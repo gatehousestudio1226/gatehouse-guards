@@ -8,6 +8,7 @@ at run time so this file's own text names none.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -898,6 +899,104 @@ def run_install_cdpath_case(scratch, failures):
     return check("CDPATH set, relative target: installs", True, result.returncode == 0 and installed, failures)
 
 
+PLUGIN_MANIFEST = os.path.join(".claude-plugin", "plugin.json")
+MARKETPLACE_MANIFEST = os.path.join(".claude-plugin", "marketplace.json")
+PLUGIN_HOOKS = os.path.join("hooks", "hooks.json")
+# How each registration names the folder that holds .claude/hooks/.
+PLUGIN_PREFIX = "${CLAUDE_PLUGIN_ROOT}/"
+INSTALLER_PREFIX = "$CLAUDE_PROJECT_DIR/"
+VALIDATE_TIMEOUT_SECONDS = 120
+
+
+def read_json(relative):
+    """A JSON file of this repository, or None when it is missing or not valid JSON."""
+    try:
+        with open(os.path.join(ROOT, relative), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def relative_paths(value):
+    """Every "./…" string anywhere in a manifest: the form the plugin docs require for paths."""
+    if isinstance(value, str):
+        return [value] if value.startswith("./") else []
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    return [path for item in items for path in relative_paths(item)]
+
+
+def registrations(settings, prefix):
+    """Sorted (event, matcher, script path) per hook; the path is None when the command has another shape."""
+    found = []
+    for event, groups in settings["hooks"].items():
+        for group in groups:
+            for hook in group["hooks"]:
+                match = re.fullmatch(r'bash "' + re.escape(prefix) + r'([^"$`*]+)"', hook["command"])
+                found.append((event, group["matcher"], match.group(1) if match else None))
+    return sorted(found, key=str)
+
+
+def run_plugin_manifest_cases(failures):
+    """The manifests are valid JSON, agree with each other, and every path in them exists."""
+    print("== plugin manifests")
+    names = (PLUGIN_MANIFEST, MARKETPLACE_MANIFEST, PLUGIN_HOOKS, "settings.example.json")
+    loaded = {name: read_json(name) for name in names}
+    for name in names:
+        failures = check(f"{name} is valid JSON", True, isinstance(loaded[name], dict), failures)
+    if not all(isinstance(value, dict) for value in loaded.values()):
+        return failures
+    plugin, marketplace = loaded[PLUGIN_MANIFEST], loaded[MARKETPLACE_MANIFEST]
+    version = str(plugin.get("version"))
+    failures = check(f"plugin version {version} is MAJOR.MINOR.PATCH", True,
+                     bool(re.fullmatch(r"\d+\.\d+\.\d+", version)), failures)
+    entries = [(entry["name"], entry["source"]) for entry in marketplace["plugins"]]
+    failures = check("the marketplace lists this plugin, by its own name, at the repository root",
+                     [(plugin["name"], "./")], entries, failures)
+    for path in relative_paths(plugin) + relative_paths(marketplace):
+        inside = ".." not in path.split("/") and os.path.exists(os.path.join(ROOT, path))
+        failures = check(f"manifest path exists inside the repository: {path}", True, inside, failures)
+    hooks = registrations(loaded[PLUGIN_HOOKS], PLUGIN_PREFIX)
+    for _, _, path in hooks:
+        exists = path is not None and ".." not in path.split("/") and os.path.isfile(os.path.join(ROOT, path))
+        failures = check(f"hook script exists: {path}", True, exists, failures)
+    return check("the plugin and the installer register the same guards",
+                 registrations(loaded["settings.example.json"], INSTALLER_PREFIX), hooks, failures)
+
+
+def run_plugin_command_cases(scratch, failures):
+    """Each registered command, run by a shell as Claude Code runs it, from a folder with a space in its name."""
+    print("== plugin hook commands")
+    root = os.path.join(scratch, "plugin cache", "1.0.0")
+    shutil.copytree(os.path.join(ROOT, ".claude", "hooks"), os.path.join(root, ".claude", "hooks"))
+    hooks = read_json(PLUGIN_HOOKS)
+    commands = [hook["command"] for group in hooks["hooks"]["PreToolUse"] for hook in group["hooks"]] if hooks else []
+    slips = {"block_secret_reads": f"cat {E}", "block_protected_push": "git push origin main",
+             "block_process_and_install": "killall node"}
+    for guard, slip in slips.items():
+        command = next((line for line in commands if guard in line), "exit 99")
+        for expect, typed in ((2, slip), (0, "ls -la")):
+            payload = {"tool_name": "Bash", "tool_input": {"command": typed}, "cwd": scratch}
+            result = subprocess.run(["sh", "-c", command], input=json.dumps(payload), cwd=scratch, text=True,
+                                    capture_output=True, timeout=HOOK_TIMEOUT_SECONDS,
+                                    env=hook_environment(CLAUDE_PLUGIN_ROOT=root))
+            label = f"plugin {guard}: exit {expect} for {typed.replace(E, '<ENV>')}"
+            failures = check(label, expect, result.returncode, failures)
+    return failures
+
+
+def run_plugin_validator_case(failures):
+    """Claude Code's own validator accepts the plugin and the marketplace (skipped without `claude`)."""
+    print("== claude plugin validate")
+    if not shutil.which("claude"):
+        print("  [skip] claude is not installed")
+        return failures
+    result = subprocess.run(["claude", "plugin", "validate", ROOT], capture_output=True, text=True,
+                            timeout=VALIDATE_TIMEOUT_SECONDS)
+    if result.returncode:
+        print(result.stdout + result.stderr)
+    return check("claude plugin validate exits 0", 0, result.returncode, failures)
+
+
 def main():
     """Run every group; exit 1 on any mismatch."""
     failures = 0
@@ -915,6 +1014,9 @@ def main():
         failures = run_install_write_through_cases(scratch, failures)
         failures = run_install_env_warning_cases(scratch, failures)
         failures = run_install_cdpath_case(scratch, failures)
+        failures = run_plugin_manifest_cases(failures)
+        failures = run_plugin_command_cases(scratch, failures)
+        failures = run_plugin_validator_case(failures)
         failures = run_real_shell_cases(scratch, failures)
         failures = run_timing_cases(scratch, failures)
     print(f"FAILURES: {failures}")

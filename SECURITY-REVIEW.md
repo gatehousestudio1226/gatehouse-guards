@@ -18,5 +18,9 @@ Not re-reviewed here: the hook parser and guard logic, which are unchanged
 from the reviewed Gatehouse kit. The limits accepted there are listed in the
 README under Honest limits.
 
+Version 1.1.0 (the plugin packaging) was checked on 2026-12-24: no Critical, High
+or Medium issue. The hook logic is unchanged. Three wording and metadata fixes
+were made to the README and the plugin manifest.
+
 The guards are pattern checks, not a security boundary. Report a bypass by
 opening an issue.
