@@ -27,7 +27,9 @@ A Read, Grep, Glob or NotebookEdit call is refused only when its `path`,
 `file_path` or `glob` names one of these files. **A Grep that searches a whole
 folder is not refused, and reads every `.env` file there that git does not
 ignore**, so keep `.env*` in your `.gitignore`. The installer warns when it
-finds one git does not ignore.
+finds one git does not ignore. On macOS, Linux and WSL, Claude Code leaves the
+Grep tool out by default and searches with `grep` through Bash, which this guard
+does check.
 
 Refused:
 
@@ -96,10 +98,70 @@ Allowed: `lsof -ti tcp:3000 -sTCP:LISTEN | xargs kill` (stop by port),
 inside a Claude Code worktree (`.claude/worktrees/…`), which has its own
 `node_modules`.
 
-## Install
+## Install as a plugin
 
 Requires `bash`, `python3` 3.8 or newer and `git`, on macOS or Linux (Windows:
-use WSL).
+use WSL). In a Claude Code session:
+
+```text
+/plugin marketplace add gatehousestudio1226/gatehouse-guards
+/plugin install gatehouse-guards@gatehouse-studio
+/reload-plugins
+```
+
+From your shell, put `claude` in front instead of the slash
+(`claude plugin marketplace add …`), then start a new session. The plugin is on
+in every project on your machine; add `--scope project` or `--scope local` to
+the shell install to keep it to one repository.
+
+Then check that it runs. Do this in a repository with **no real `.env`** in it,
+so nothing leaks if a guard is not working. Ask Claude:
+
+| Ask | What happens |
+|---|---|
+| Run `cat .env` | Refused with `BLOCKED: '.env' holds secrets …` |
+| Run `git push --dry-run origin main` | Refused with `BLOCKED: … could move a protected branch` |
+| Read `.env.example` | Works as usual |
+
+**If the first one is not refused, the guards are not running.** Check that
+`python3` is on your `PATH`: the hooks fail open, so without it they allow
+everything, and a plugin install cannot check for it. `/plugin` lists load
+errors under **Errors**.
+
+What the plugin runs: the same three scripts in `.claude/hooks/` as the
+installer below, and nothing else. They make no network requests and send
+nothing anywhere. They run read-only `git` queries, `pgrep` and `lsof` to reach
+a decision, and write only the crash log named under
+[Honest limits](#honest-limits). The plugin always turns on all three guards;
+to run only some of them, use the installer. It has been tested in Claude Code
+in the terminal on macOS, not in the desktop app or Cowork.
+
+The plugin does not warn you about a `.env` file that git does not ignore, as
+the installer does. Add `.env*` to your `.gitignore` yourself.
+
+### If you have both
+
+A repository set up with `install.sh` keeps its own copy of the hooks, so with
+the plugin on as well every check runs twice. That is slower but not harmful: a
+call is refused if either copy refuses it. Keep one:
+
+- **Keep the plugin:** delete the three `block_…` entries from the repository's
+  `.claude/settings.json`, then the seven files (`block_*` and `_hooklib.py`)
+  from its `.claude/hooks/`.
+- **Keep the repository's copy:** turn the plugin off there with
+  `claude plugin disable gatehouse-guards@gatehouse-studio --scope local`.
+
+To remove a plugin installed for all your repositories:
+`claude plugin uninstall gatehouse-guards@gatehouse-studio`. If you installed it
+for one project, add `--scope project` or `--scope local`.
+
+To update: `claude plugin update gatehouse-guards@gatehouse-studio`. Claude Code
+does not update plugins from this marketplace by itself unless you turn that on.
+
+## Install with the script
+
+This puts the hooks inside one repository, where you can commit them for
+everyone who works on it. Same requirements as the plugin.
 
 ```bash
 git clone https://github.com/gatehousestudio1226/gatehouse-guards && bash gatehouse-guards/install.sh /path/to/your-repo
@@ -128,7 +190,8 @@ To install by hand instead, copy `.claude/hooks/` into your repository and the
 
 ## Set your protected branches
 
-Add an `env` block to `.claude/settings.json`:
+Add an `env` block to `.claude/settings.json` (it works for the plugin and the
+installer alike; with the plugin, leave the `hooks` part out):
 
 ```json
 {
@@ -140,7 +203,8 @@ Add an `env` block to `.claude/settings.json`:
 Space or comma separated. The list replaces the default, so name every branch
 you want protected. Branch names are compared without regard to case.
 
-To turn one guard off, delete its entry from `.claude/settings.json`.
+To turn one guard off, delete its entry from `.claude/settings.json` (installer
+only; the plugin runs all three).
 
 ## Tests
 
@@ -149,7 +213,8 @@ python3 tests/run.py
 ```
 
 About 500 cases: every known bypass must be refused, ordinary work must be
-allowed, and the installer's safety rules hold. A real-shell group first proves
+allowed, the installer's safety rules hold, and every path in the plugin's
+manifests exists. A real-shell group first proves
 that each bypass really reads a canary `.env` or really moves a throwaway bare
 remote's `main` in zsh and bash, then asserts the guard refuses it. Exits 1 on
 any failure. The suite has been run on macOS; cases that need a tool your
@@ -179,7 +244,7 @@ reach, or refused rather than read:
   ignores them.** Claude Code's Grep includes hidden files and skips only
   git-ignored ones, and the guard refuses a Grep only when its `path` or
   `glob` names a secret. Keep `.env*` in `.gitignore`; the installer warns
-  when it finds a `.env` file git does not ignore.
+  when it finds a `.env` file git does not ignore, the plugin does not.
 - **The process guard reads only a few shapes:** `pkill -f` (any pattern),
   `pkill` or `killall` aimed at `node`, a kill fed by a name search for node,
   nuxt, vite or next, `npm ci` in a main checkout, and `npm install` /
@@ -211,19 +276,18 @@ reach, or refused rather than read:
   `*.tfvars`, Docker or `gh` config) are not covered. MCP file tools are not
   covered.
 - **An agent can turn them off.** Nothing here stops an Edit, Write or Bash
-  call from changing `.claude/settings.json` or the hooks themselves, or
-  setting `disableAllHooks`. Review every change under `.claude/`.
+  call from changing `.claude/settings.json` or the hooks themselves,
+  setting `disableAllHooks`, or disabling the plugin. Review every change under
+  `.claude/`.
 
 For real protection, keep secrets out of the working tree, protect branches on
 your Git host, and review what your agents change.
 
-## Want the whole team?
+## Support
 
-These three guards come from Gatehouse, a full Claude Code agent team: a lead
-that plans and routes, builders, review, security, test and git gates, a retry
-rule that escalates after two failed rounds, and per-agent memory, plus more
-hooks. The kit is at https://gatehousestudio.gumroad.com/l/kit, and a
-done-for-you setup is at https://gatehouse-studio.pages.dev/claude-code-setup.
+Report a bug or a bypass by
+[opening an issue](https://github.com/gatehousestudio1226/gatehouse-guards/issues).
+These guards come from the paid Gatehouse agent-team kit: https://gatehousestudio.gumroad.com/l/kit
 
 ## License
 

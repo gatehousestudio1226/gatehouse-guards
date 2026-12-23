@@ -1,0 +1,17 @@
+{
+  "name": "gatehouse-guards",
+  "displayName": "Gatehouse guards",
+  "version": "1.1.0",
+  "description": "Three PreToolUse hooks that refuse an agent's ordinary slips: reading .env files and private keys, pushing to a protected branch, and killing every node process. Pattern checks, not a security boundary.",
+  "author": {
+    "name": "Gatehouse Studio",
+    "url": "https://github.com/gatehousestudio1226"
+  },
+  "homepage": "https://github.com/gatehousestudio1226/gatehouse-guards",
+  "repository": "https://github.com/gatehousestudio1226/gatehouse-guards",
+  "documentationUrl": "https://github.com/gatehousestudio1226/gatehouse-guards#readme",
+  "supportUrl": "https://github.com/gatehousestudio1226/gatehouse-guards/issues",
+  "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "keywords": ["hooks", "guardrails", "secrets", "git", "safety"]
+}
