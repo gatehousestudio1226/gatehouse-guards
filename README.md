@@ -155,8 +155,20 @@ To remove a plugin installed for all your repositories:
 `claude plugin uninstall gatehouse-guards@gatehouse-studio`. If you installed it
 for one project, add `--scope project` or `--scope local`.
 
-To update: `claude plugin update gatehouse-guards@gatehouse-studio`. Claude Code
-does not update plugins from this marketplace by itself unless you turn that on.
+**Update if you have 1.1.0 or older:** a file in your repo could switch the guards
+off without a word. [CHANGELOG.md](CHANGELOG.md) says how.
+
+To update the plugin, run both lines, then start a new session. The first fetches
+our list of versions; without it the second can say you already have the latest.
+
+```bash
+claude plugin marketplace update gatehouse-studio
+claude plugin update gatehouse-guards@gatehouse-studio
+```
+
+Claude Code does not update plugins from this marketplace by itself unless you
+turn that on. A copy made with the script is updated with
+`bash install.sh --force --merge-settings /path/to/your-repo` from a fresh clone.
 
 ## Install with the script
 
@@ -212,9 +224,9 @@ only; the plugin runs all three).
 python3 tests/run.py
 ```
 
-About 500 cases: every known bypass must be refused, ordinary work must be
-allowed, the installer's safety rules hold, and every path in the plugin's
-manifests exists. A real-shell group first proves
+About 600 cases: every known bypass must be refused, ordinary work must be
+allowed, no file of your repo may take the place of the guards' Python, the
+installer's safety rules hold, and every path in the plugin's manifests exists. A real-shell group first proves
 that each bypass really reads a canary `.env` or really moves a throwaway bare
 remote's `main` in zsh and bash, then asserts the guard refuses it. Exits 1 on
 any failure. The suite has been run on macOS; cases that need a tool your
@@ -236,6 +248,13 @@ reach, or refused rather than read:
   broken hook never locks you out. A command too large or tangled to check in
   time (over 64 KB, more than 64 heredocs, shells nested more than three deep)
   is refused as "too complex" instead of waved through.
+- **Your `PATH` and your shell are trusted.** The guards start `bash`, `python3`,
+  `git`, `pgrep` and `lsof` from your `PATH`. If a folder of the repo comes first
+  on it (`./bin`, `node_modules/.bin`), a file there with one of these names runs
+  instead and can switch a guard off. So can a `BASH_ENV` that points to a file in
+  the repo. An active virtual environment is fine if its Python is 3.8 or newer.
+- **Seeing a running dev server takes `pgrep` and `lsof`.** Slim Linux images have
+  no `lsof`; there `npm install` is let through beside a running server.
 - **Very long commands are slow to check:** thousands of `git push` or
   `git -C` parts, up to the 64 KB cap, can take the push check a minute or
   more. That is inside Claude Code's default hook timeout; do not set a lower
@@ -278,7 +297,8 @@ reach, or refused rather than read:
 - **An agent can turn them off.** Nothing here stops an Edit, Write or Bash
   call from changing `.claude/settings.json` or the hooks themselves,
   setting `disableAllHooks`, or disabling the plugin. Review every change under
-  `.claude/`.
+  `.claude/`. A repository you clone can do it too: its own `.claude/settings.json` may
+  set `disableAllHooks` or turn the plugin off, and nothing tells you.
 
 For real protection, keep secrets out of the working tree, protect branches on
 your Git host, and review what your agents change.

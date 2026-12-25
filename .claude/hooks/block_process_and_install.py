@@ -11,10 +11,14 @@ Known limitation, accepted: the search-then-kill rule looks at the whole
 command line, so an unrelated `pgrep -f vite` next to `kill <pid>` is refused
 too. Splitting it into two commands gets round it.
 """
+import sys
+
+# The standard library first, this folder last: a json.py beside the hooks must not replace Python's own.
+sys.path.append(sys.path.pop(0))
+
 import os
 import re
 import subprocess
-import sys
 
 import _hooklib as lib
 

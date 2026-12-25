@@ -22,5 +22,11 @@ Version 1.1.0 (the plugin packaging) was checked on 2026-12-24: no Critical, Hig
 or Medium issue. The hook logic is unchanged. Three wording and metadata fixes
 were made to the README and the plugin manifest.
 
+Version 1.1.1 fixes faults that both earlier versions had, found on 2026-12-25: a file in
+your repo named like a Python module, such as json.py, could switch the guards off when
+PYTHONPATH contained its folder, and with asdf or an old pyenv the guards could fail to
+start at all. `CHANGELOG.md` lists them, and the two ways that remain. Each fixed one has a
+test in `tests/run.py` that fails on 1.1.0.
+
 The guards are pattern checks, not a security boundary. Report a bypass by
 opening an issue.

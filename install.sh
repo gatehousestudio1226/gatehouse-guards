@@ -93,7 +93,7 @@ find_conflicts() {
 # Refuse when any destination's nearest existing folder resolves outside the
 # target: a linked .claude/ or .claude/hooks/ would make every copy land elsewhere.
 check_destinations_inside_target() {
-  python3 -c '
+  python3 -I -S -c '
 import os, sys
 target = os.path.realpath(sys.argv[1])
 outside = []
@@ -115,7 +115,7 @@ if outside:
 
 # Refuse a settings.json that --merge-settings could not merge, before any copy.
 check_mergeable_settings() {
-  python3 - "$TARGET/$SETTINGS_RELATIVE" <<'PY'
+  python3 -I -S - "$TARGET/$SETTINGS_RELATIVE" <<'PY'
 import json, sys
 path = sys.argv[1]
 
@@ -150,7 +150,7 @@ PY
 # Warn (never stop) when a settings file in the target turns every hook off:
 # the guards would be installed but never run.
 warn_if_hooks_disabled() {
-  python3 - "$TARGET/.claude/settings.json" "$TARGET/.claude/settings.local.json" <<'PY'
+  python3 -I -S - "$TARGET/.claude/settings.json" "$TARGET/.claude/settings.local.json" <<'PY'
 import json, sys
 for path in sys.argv[1:]:
     try:
@@ -246,7 +246,7 @@ copy_file() {
 # Add every guard's hook entry to an existing settings.json, skipping any
 # command already registered, so running the merge twice changes nothing.
 merge_settings() {
-  python3 - "$SETTINGS_SOURCE" "$TARGET/$SETTINGS_RELATIVE" <<'PY'
+  python3 -I -S - "$SETTINGS_SOURCE" "$TARGET/$SETTINGS_RELATIVE" <<'PY'
 import json, os, stat, sys, tempfile
 template_path, target_path = sys.argv[1], sys.argv[2]
 with open(template_path) as handle:
