@@ -309,6 +309,10 @@ Report a bug or a bypass by
 [opening an issue](https://github.com/gatehousestudio1226/gatehouse-guards/issues).
 These guards come from the paid Gatehouse agent-team kit: https://gatehousestudio.gumroad.com/l/kit
 
+To see them inside a whole team, read
+[setup-example](https://github.com/gatehousestudio1226/setup-example): a small
+made-up app, set up and then worked on, as pull requests.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
