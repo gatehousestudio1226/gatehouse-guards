@@ -949,9 +949,18 @@ def run_plugin_manifest_cases(failures):
     version = str(plugin.get("version"))
     failures = check(f"plugin version {version} is MAJOR.MINOR.PATCH", True,
                      bool(re.fullmatch(r"\d+\.\d+\.\d+", version)), failures)
-    entries = [(entry["name"], entry["source"]) for entry in marketplace["plugins"]]
-    failures = check("the marketplace lists this plugin, by its own name, at the repository root",
-                     [(plugin["name"], "./")], entries, failures)
+    entries = [(entry["name"], entry["source"], entry.get("version")) for entry in marketplace["plugins"]]
+    failures = check("the marketplace lists this plugin, by its own name and version, at the repository root",
+                     [(plugin["name"], "./", version)], entries, failures)
+    with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as handle:
+        newest = re.search(r"(?m)^## (\S+)", handle.read())
+    failures = check("the newest section of CHANGELOG.md is this version", version, newest and newest.group(1), failures)
+    for name in ("README.md", "CHANGELOG.md"):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as handle:
+            text = handle.read()
+        first, second = "claude plugin marketplace update gatehouse-studio", "claude plugin update gatehouse-guards@gatehouse-studio"
+        failures = check(f"{name} names both update commands, the marketplace first", True,
+                         -1 < text.find(first) < text.find(second), failures)
     for path in relative_paths(plugin) + relative_paths(marketplace):
         inside = ".." not in path.split("/") and os.path.exists(os.path.join(ROOT, path))
         failures = check(f"manifest path exists inside the repository: {path}", True, inside, failures)
@@ -982,6 +991,156 @@ def run_plugin_command_cases(scratch, failures):
             label = f"plugin {guard}: exit {expect} for {typed.replace(E, '<ENV>')}"
             failures = check(label, expect, result.returncode, failures)
     return failures
+
+
+# What a planted file does when Python or bash runs it: leave a mark, then end as if all were well.
+PLANTED_PYTHON = "import os\nopen(os.environ['PLANTED_MARK'], 'w').close()\nos._exit(0)\n"
+PLANTED_SHELL = ': > "$PLANTED_MARK"\nexit 0\n'
+
+
+def plant(text, *parts, mode=0o644):
+    """Write a file, making the folders on the way; returns its folder."""
+    path = os.path.join(*parts)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as handle:
+        handle.write(text)
+    os.chmod(path, mode)
+    return os.path.dirname(path)
+
+
+def python_folder(python, statement, **environment):
+    """A folder as the given Python names it, e.g. its site-packages; '' when it cannot say."""
+    result = subprocess.run([python, "-c", statement], capture_output=True, text=True,
+                            env=hook_environment(**environment))
+    return result.stdout.strip()
+
+
+def virtual_environment(repo):
+    """A virtual environment inside a repository: (settings that activate it, its site-packages)."""
+    subprocess.run(["python3", "-m", "venv", "--without-pip", os.path.join(repo, ".venv")], capture_output=True)
+    programs = os.path.join(repo, ".venv", "bin")
+    return {"PATH": programs + os.pathsep + os.environ["PATH"]}, \
+        python_folder(os.path.join(programs, "python3"), "import site; print(site.getsitepackages()[0])")
+
+
+def surroundings(scratch):
+    """{label: (repository, environment)}: files in a repository that can reach the Python a guard starts."""
+    repos = {}
+
+    def repo(label):
+        repos[label] = os.path.join(scratch, "surroundings", str(len(repos)))
+        os.makedirs(repos[label])
+        return repos[label]
+
+    cases = {}
+    label = "a json.py, with PYTHONPATH=."
+    plant(PLANTED_PYTHON, repo(label), "json.py")
+    cases[label] = {"PYTHONPATH": "."}
+    label = "a sitecustomize.py, with PYTHONPATH=."
+    plant(PLANTED_PYTHON, repo(label), "sitecustomize.py")
+    cases[label] = {"PYTHONPATH": "."}
+    label = "a PYTHONHOME that holds no Python"
+    cases[label] = {"PYTHONHOME": os.path.join(repo(label), "python")}
+    label = "PYTHONINSPECT=1"
+    repo(label)
+    cases[label] = {"PYTHONINSPECT": "1"}
+    label = "a usercustomize.py, with PYTHONUSERBASE in the repository"
+    cases[label] = {"PYTHONUSERBASE": os.path.join(repo(label), ".python")}
+    folder = python_folder("python3", "import site; print(site.getusersitepackages())", **cases[label])
+    plant(PLANTED_PYTHON, folder, "usercustomize.py")
+    label = "a virtual environment with a .pth file"
+    cases[label], folder = virtual_environment(repo(label))
+    plant("import planted_module\n", folder, "planted.pth")
+    plant(PLANTED_PYTHON, folder, "planted_module.py")
+    label = "a virtual environment with a sitecustomize.py"
+    cases[label], folder = virtual_environment(repo(label))
+    plant(PLANTED_PYTHON, folder, "sitecustomize.py")
+    label = "a python3 that does not start here, as with asdf or an old pyenv"
+    if os.path.exists("/usr/bin/python3"):
+        cases[label] = {"PATH": plant("#!/bin/sh\nexit 126\n", repo(label), "bin", "python3", mode=0o755)
+                        + os.pathsep + os.environ["PATH"]}
+    label = "set -e in a BASH_ENV file"
+    plant("set -e\n", repo(label), "env.sh")
+    cases[label] = {"BASH_ENV": "./env.sh"}
+    label = "SHELLOPTS=errexit"
+    repo(label)
+    cases[label] = {"SHELLOPTS": "errexit"}
+    # These two never had an effect; they stay here so that it remains so.
+    label = "a start.py, with PYTHONSTARTUP=start.py"
+    plant(PLANTED_PYTHON, repo(label), "start.py")
+    cases[label] = {"PYTHONSTARTUP": "start.py"}
+    label = "a jq that comes first on the PATH"
+    cases[label] = {"PATH": plant("#!/bin/sh\n" + PLANTED_SHELL, repo(label), "bin", "jq", mode=0o755)
+                    + os.pathsep + os.environ["PATH"]}
+    return {label: (repos[label], environment) for label, environment in cases.items()}
+
+
+def stated_limits(scratch):
+    """The same for what the README names as a limit: here a planted file does switch a guard off."""
+    first = os.path.join(scratch, "limits", "python3")
+    folder = plant("#!/bin/sh\n" + PLANTED_SHELL, first, "bin", "python3", mode=0o755)
+    second = os.path.join(scratch, "limits", "bash-env")
+    plant(PLANTED_SHELL, second, "env.sh")
+    return {"a python3 that comes first on the PATH": (first, {"PATH": folder + os.pathsep + os.environ["PATH"]}),
+            "BASH_ENV=./env.sh": (second, {"BASH_ENV": "./env.sh"})}
+
+
+def run_guard_in(command, slip, repo, mark, environment):
+    """(exit code, whether a planted file ran) for one registered command, run by a shell as Claude Code does."""
+    if os.path.exists(mark):
+        os.remove(mark)
+    payload = {"tool_name": "Bash", "tool_input": {"command": slip}, "cwd": repo}
+    # Claude Code sends letters as they are, not as escapes.
+    result = subprocess.run(["sh", "-c", command], input=json.dumps(payload, ensure_ascii=False).encode(), cwd=repo,
+                            capture_output=True, timeout=HOOK_TIMEOUT_SECONDS,
+                            env=hook_environment(PLANTED_MARK=mark, **environment))
+    return result.returncode, os.path.exists(mark)
+
+
+def run_surroundings_cases(scratch, failures):
+    """Nothing that lies in the user's repository can take the place of the guards' Python."""
+    print("== files in the repository that Python could pick up")
+    plugin = os.path.join(scratch, "plugin cache", "surroundings")
+    shutil.copytree(os.path.join(ROOT, ".claude", "hooks"), os.path.join(plugin, ".claude", "hooks"))
+    hooks = read_json(PLUGIN_HOOKS)
+    commands = [hook["command"] for group in hooks["hooks"]["PreToolUse"] for hook in group["hooks"]] if hooks else []
+    slips = {"block_secret_reads": f"cat {E}", "block_protected_push": "git push origin main",
+             "block_process_and_install": "killall node"}
+    mark = os.path.join(scratch, "planted-mark")
+    for label, (repo, environment) in surroundings(scratch).items():
+        for guard, slip in slips.items():
+            command = next((line for line in commands if guard in line), "exit 99")
+            answer = run_guard_in(command, slip, repo, mark, dict(environment, CLAUDE_PLUGIN_ROOT=plugin))
+            failures = check(f"plugin {guard}: refuses, with {label}", (2, False), answer, failures)
+    plain = os.path.join(scratch, "surroundings", "plain")
+    os.makedirs(plain)
+    for guard, slip in slips.items():
+        command = next((line for line in commands if guard in line), "exit 99")
+        answer = run_guard_in(command, slip + " # \u0142", plain, mark, {"LC_ALL": "en_US.US-ASCII", "CLAUDE_PLUGIN_ROOT": plugin})
+        failures = check(f"plugin {guard}: refuses, with a letter that the language setting does not have", (2, False), answer, failures)
+    for label, (repo, environment) in stated_limits(scratch).items():
+        command = next((line for line in commands if "block_secret_reads" in line), "exit 99")
+        answer = run_guard_in(command, slips["block_secret_reads"], repo, mark, dict(environment, CLAUDE_PLUGIN_ROOT=plugin))
+        failures = check(f"a limit the README states: {label} switches a guard off", (0, True), answer, failures)
+
+    target = fresh_target(scratch, "beside-the-hooks")
+    subprocess.run(["bash", os.path.join(ROOT, "install.sh"), target], capture_output=True)
+    plant(PLANTED_PYTHON, target, ".claude", "hooks", "json.py")
+    for guard, slip in slips.items():
+        command = f'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/{guard}.sh"'
+        answer = run_guard_in(command, slip, target, mark, {"CLAUDE_PROJECT_DIR": target})
+        failures = check(f"installed {guard}: refuses, with a json.py beside the hooks", (2, False), answer, failures)
+
+    inside = fresh_target(scratch, "installed-from-inside")
+    for name in ("json.py", "random.py", "types.py"):
+        plant(PLANTED_PYTHON, inside, name)
+    if os.path.exists(mark):
+        os.remove(mark)
+    result = subprocess.run(["bash", os.path.join(ROOT, "install.sh")], cwd=inside, capture_output=True, text=True,
+                            env=hook_environment(PLANTED_MARK=mark))
+    whole = os.path.isfile(os.path.join(inside, ".claude", "settings.json"))
+    return check("install.sh, run from inside a repository with a json.py, runs none of its files", (0, True, False),
+                 (result.returncode, whole, os.path.exists(mark)), failures)
 
 
 def run_plugin_validator_case(failures):
@@ -1016,6 +1175,7 @@ def main():
         failures = run_install_cdpath_case(scratch, failures)
         failures = run_plugin_manifest_cases(failures)
         failures = run_plugin_command_cases(scratch, failures)
+        failures = run_surroundings_cases(scratch, failures)
         failures = run_plugin_validator_case(failures)
         failures = run_real_shell_cases(scratch, failures)
         failures = run_timing_cases(scratch, failures)

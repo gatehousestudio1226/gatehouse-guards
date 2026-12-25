@@ -21,11 +21,15 @@ order. A push that names the current branch (HEAD, @, an idiom, a bare push)
 after a cd, pushd or popd is refused too. Another git client, or a merge through the GitHub
 API other than `gh pr merge` / `gh api .../merge`, is out of reach.
 """
+import sys
+
+# The standard library first, this folder last: a json.py beside the hooks must not replace Python's own.
+sys.path.append(sys.path.pop(0))
+
 import fnmatch
 import os
 import re
 import subprocess
-import sys
 
 import _hooklib as lib
 

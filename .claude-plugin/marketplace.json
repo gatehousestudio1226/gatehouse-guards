@@ -9,6 +9,7 @@
     {
       "name": "gatehouse-guards",
       "source": "./",
+      "version": "1.1.1",
       "description": "Three PreToolUse hooks that refuse an agent's ordinary slips: reading .env files and private keys, pushing to a protected branch, and killing every node process. Pattern checks, not a security boundary."
     }
   ]

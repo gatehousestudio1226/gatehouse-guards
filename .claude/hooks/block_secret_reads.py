@@ -10,10 +10,14 @@ family and keys, a few files that only ever hold credentials are enforced
 This is a pattern check on the command text. A name assembled at run time is
 out of its reach; see "Honest limits" in the README.
 """
+import sys
+
+# The standard library first, this folder last: a json.py beside the hooks must not replace Python's own.
+sys.path.append(sys.path.pop(0))
+
 import fnmatch
 import os
 import re
-import sys
 
 import _hooklib as lib
 
