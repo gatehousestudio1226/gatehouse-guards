@@ -16,8 +16,8 @@ of agents: one plans, two build, the others review, check security and test that
 work. See
 [one job done by it](https://github.com/gatehousestudio1226/setup-example/pull/4),
 with the report of every check. The team is a
-[kit for US$29](https://gatehousestudio.gumroad.com/l/kit), or we
-[set it up in your repository](https://gatehousestudio.gumroad.com/l/setup) from US$149.
+[kit for US$29](https://gatehousestudio.gumroad.com/l/kit?utm_source=github&utm_medium=readme&utm_campaign=guards), or we
+[set it up in your repository](https://gatehousestudio.gumroad.com/l/setup?utm_source=github&utm_medium=readme&utm_campaign=guards) from US$149.
 
 ## The guards
 
@@ -315,7 +315,7 @@ your Git host, and review what your agents change.
 
 Report a bug or a bypass by
 [opening an issue](https://github.com/gatehousestudio1226/gatehouse-guards/issues).
-These guards come from the paid Gatehouse agent-team kit: https://gatehousestudio.gumroad.com/l/kit
+These guards come from the paid Gatehouse agent-team kit: https://gatehousestudio.gumroad.com/l/kit?utm_source=github&utm_medium=readme&utm_campaign=guards
 
 To see them inside a whole team, read
 [setup-example](https://github.com/gatehousestudio1226/setup-example): a small
