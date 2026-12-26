@@ -11,6 +11,14 @@ BLOCKED: '.env' holds secrets and is never read by an agent; read .env.example f
 They are pattern checks on the text of a tool call, not a sandbox. Read
 [Honest limits](#honest-limits) before you rely on them.
 
+**Free, and they stay free.** They work on their own, and come from a whole team
+of agents: one plans, two build, the others review, check security and test that
+work. See
+[one job done by it](https://github.com/gatehousestudio1226/setup-example/pull/4),
+with the report of every check. The team is a
+[kit for US$29](https://gatehousestudio.gumroad.com/l/kit), or we
+[set it up in your repository](https://gatehousestudio.gumroad.com/l/setup) from US$149.
+
 ## The guards
 
 Each guard is a `PreToolUse` hook: Claude Code runs it before the tool call, and
