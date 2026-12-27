@@ -11,6 +11,10 @@ BLOCKED: '.env' holds secrets and is never read by an agent; read .env.example f
 They are pattern checks on the text of a tool call, not a sandbox. Read
 [Honest limits](#honest-limits) before you rely on them.
 
+The owner of [Build with Claude](https://github.com/davepoon/buildwithclaude), a
+public plugin marketplace, read the hook scripts before adding version 1.1.1:
+[the check](https://github.com/davepoon/buildwithclaude/pull/1214#issuecomment-8095013637).
+
 **Free, and they stay free.** They work on their own, and come from a whole team
 of agents: one plans, two build, the others review, check security and test that
 work. See
